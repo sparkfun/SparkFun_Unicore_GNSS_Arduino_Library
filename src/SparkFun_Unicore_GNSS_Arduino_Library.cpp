@@ -508,10 +508,10 @@ int8_t UM980::getMode(uint16_t maxWaitMs)
     unicoreLibrarySemaphoreBlock = true; // Prevent external tasks from harvesting serial data
 
     // Feed the parser until we see a response to the command
-    int wait = 0;
+    unsigned long startTime = millis();
     while (1)
     {
-        if (wait++ == maxWaitMs)
+        if ((millis() - startTime) > maxWaitMs)
         {
             debugPrintf("Unicore Lib: Response timeout");
             unicoreLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
@@ -533,7 +533,11 @@ int8_t UM980::getMode(uint16_t maxWaitMs)
             return (-2);
         }
 
-        delay(1);
+        // Parse every waiting byte before pausing. At 115200bps the UM980 sends about 11 bytes per
+        // millisecond, so reading one byte per millisecond overflows the UART receive buffer and drops
+        // the response
+        if (serialAvailable() == 0)
+            delay(1);
     }
 
     unicoreLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
@@ -648,10 +652,10 @@ long UM980::getPortBaudrate(const char *comName, uint16_t maxWaitMs)
     unicoreLibrarySemaphoreBlock = true; // Prevent external tasks from harvesting serial data
 
     // Feed the parser until we see a response to the command
-    int wait = 0;
+    unsigned long startTime = millis();
     while (1)
     {
-        if (wait++ == maxWaitMs)
+        if ((millis() - startTime) > maxWaitMs)
         {
             debugPrintf("Unicore Lib: Response timeout");
             unicoreLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
@@ -673,7 +677,11 @@ long UM980::getPortBaudrate(const char *comName, uint16_t maxWaitMs)
             return (-2);
         }
 
-        delay(1);
+        // Parse every waiting byte before pausing. At 115200bps the UM980 sends about 11 bytes per
+        // millisecond, so reading one byte per millisecond overflows the UART receive buffer and drops
+        // the response
+        if (serialAvailable() == 0)
+            delay(1);
     }
 
     unicoreLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
@@ -788,10 +796,10 @@ float UM980::getElevationAngle(uint16_t maxWaitMs)
     unicoreLibrarySemaphoreBlock = true; // Prevent external tasks from harvesting serial data
 
     // Feed the parser until we see a response to the command
-    int wait = 0;
+    unsigned long startTime = millis();
     while (1)
     {
-        if (wait++ == maxWaitMs)
+        if ((millis() - startTime) > maxWaitMs)
         {
             debugPrintf("Unicore Lib: Response timeout");
             unicoreLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
@@ -813,7 +821,11 @@ float UM980::getElevationAngle(uint16_t maxWaitMs)
             return (-2);
         }
 
-        delay(1);
+        // Parse every waiting byte before pausing. At 115200bps the UM980 sends about 11 bytes per
+        // millisecond, so reading one byte per millisecond overflows the UART receive buffer and drops
+        // the response
+        if (serialAvailable() == 0)
+            delay(1);
     }
 
     unicoreLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
@@ -1106,10 +1118,10 @@ Um980Result UM980::sendQuery(const char *command, uint16_t maxWaitMs)
     unicoreLibrarySemaphoreBlock = true; // Prevent external tasks from harvesting serial data
 
     // Feed the parser until we see a response to the command
-    int wait = 0;
+    unsigned long startTime = millis();
     while (1)
     {
-        if (wait++ == maxWaitMs)
+        if ((millis() - startTime) > maxWaitMs)
         {
             debugPrintf("Unicore Lib: Response timeout");
             unicoreLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
@@ -1131,7 +1143,11 @@ Um980Result UM980::sendQuery(const char *command, uint16_t maxWaitMs)
             return (UM980_RESULT_RESPONSE_COMMAND_ERROR);
         }
 
-        delay(1);
+        // Parse every waiting byte before pausing. At 115200bps the UM980 sends about 11 bytes per
+        // millisecond, so reading one byte per millisecond overflows the UART receive buffer and drops
+        // the response
+        if (serialAvailable() == 0)
+            delay(1);
     }
 
     unicoreLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
@@ -1158,10 +1174,10 @@ Um980Result UM980::sendString(const char *command, uint16_t maxWaitMs)
     serialPrintln(command);
 
     // Feed the parser until we see a response to the command
-    int wait = 0;
+    unsigned long startTime = millis();
     while (1)
     {
-        if (wait++ == maxWaitMs)
+        if ((millis() - startTime) > maxWaitMs)
         {
             debugPrintf("Unicore Lib: Command timeout");
             unicoreLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
@@ -1183,7 +1199,11 @@ Um980Result UM980::sendString(const char *command, uint16_t maxWaitMs)
             return (UM980_RESULT_RESPONSE_COMMAND_ERROR);
         }
 
-        delay(1);
+        // Parse every waiting byte before pausing. At 115200bps the UM980 sends about 11 bytes per
+        // millisecond, so reading one byte per millisecond overflows the UART receive buffer and drops
+        // the response
+        if (serialAvailable() == 0)
+            delay(1);
     }
 
     unicoreLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
@@ -1411,6 +1431,10 @@ bool UM980::initVersion()
     //   packetVERSION->callbackData = nullptr;
 
     // Send command for single query
+    // Clear the marker before sending. The first report can arrive, and be parsed, while sendCommand()
+    // is still waiting for the OK
+    lastUpdateVersion = 0;
+
     if (sendCommand("VERSIONB") == false)
     {
         delete packetVERSION;
@@ -1421,7 +1445,6 @@ bool UM980::initVersion()
     debugPrintf("VERSION started");
 
     // Wait until response is received
-    lastUpdateVersion = 0;
     uint16_t maxWait = 1000; // Wait for one response to come in
     unsigned long startTime = millis();
     while (1)
@@ -1462,6 +1485,10 @@ bool UM980::initBestnav(float rate)
     // Start outputting BESTNAV in Binary on this COM port
     char command[50];
     snprintf(command, sizeof(command), "BESTNAVB %0.2f", rate);
+    // Clear the marker before sending. The first report can arrive, and be parsed, while sendCommand()
+    // is still waiting for the OK
+    lastUpdateGeodetic = 0;
+
     if (sendCommand(command) == false)
     {
         delete packetBESTNAV;
@@ -1472,7 +1499,6 @@ bool UM980::initBestnav(float rate)
     debugPrintf("BestNav started");
 
     // Wait until first report is available
-    lastUpdateGeodetic = 0;
     uint16_t maxWait = (1000 / rate) + 100; // Wait for one response to come in
     unsigned long startTime = millis();
     while (1)
@@ -1513,6 +1539,10 @@ bool UM980::initBestnavXyz(float rate)
     // Start outputting BESTNAVXYZ in Binary on this COM port
     char command[50];
     snprintf(command, sizeof(command), "BESTNAVXYZB %0.2f", rate);
+    // Clear the marker before sending. The first report can arrive, and be parsed, while sendCommand()
+    // is still waiting for the OK
+    lastUpdateEcef = 0;
+
     if (sendCommand(command) == false)
     {
         delete packetBESTNAVXYZ;
@@ -1523,7 +1553,6 @@ bool UM980::initBestnavXyz(float rate)
     debugPrintf("BestNavXYZB started");
 
     // Wait until first report is available
-    lastUpdateEcef = 0;
     uint16_t maxWait = (1000 / rate) + 100; // Wait for one response to come in
     unsigned long startTime = millis();
     while (1)
@@ -1566,6 +1595,10 @@ bool UM980::initRectime(float rate)
     // Start outputting RECTIME in Binary on this COM port
     char command[50];
     snprintf(command, sizeof(command), "RECTIMEB %0.2f", rate);
+    // Clear the marker before sending. The first report can arrive, and be parsed, while sendCommand()
+    // is still waiting for the OK
+    lastUpdateDateTime = 0;
+
     if (sendCommand(command) == false)
     {
         delete packetRECTIME;
@@ -1576,7 +1609,6 @@ bool UM980::initRectime(float rate)
     debugPrintf("RecTimeB started");
 
     // Wait until first report is available
-    lastUpdateDateTime = 0;
     uint16_t maxWait = (1000 / rate) + 100; // Wait for one response to come in
     unsigned long startTime = millis();
     while (1)
@@ -2013,10 +2045,10 @@ bool UM980::isConfigurationPresent(const char *stringToFind, uint16_t maxWaitMs)
     unicoreLibrarySemaphoreBlock = true; // Prevent external tasks from harvesting serial data
 
     // Feed the parser until we see a response to the command
-    int wait = 0;
+    unsigned long startTime = millis();
     while (1)
     {
-        if (wait++ == maxWaitMs)
+        if ((millis() - startTime) > maxWaitMs)
         {
             debugPrintf("Unicore Lib: Response timeout");
             unicoreLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
@@ -2040,7 +2072,11 @@ bool UM980::isConfigurationPresent(const char *stringToFind, uint16_t maxWaitMs)
             return (false);
         }
 
-        delay(1);
+        // Parse every waiting byte before pausing. At 115200bps the UM980 sends about 11 bytes per
+        // millisecond, so reading one byte per millisecond overflows the UART receive buffer and drops
+        // the response
+        if (serialAvailable() == 0)
+            delay(1);
     }
 
     unicoreLibrarySemaphoreBlock = false; // Allow external tasks to control serial hardware
